@@ -4,7 +4,8 @@
   "private": true,
   "description": "API-free reference implementation for context, memory, task, tool, and session runtime design.",
   "scripts": {
-    "demo": "node src/demo.js",
+    "demo": "node src/cli.js \"calculate (19 + 2) * 2\"",
+    "agent": "node src/cli.js",
     "test": "node --test"
   },
   "engines": {
