@@ -10,7 +10,8 @@ Deliver a minimal usable, API-free Agent Core with a provider adapter boundary, 
 - Added a dependency-free local visual workbench that calls the same Agent Core through `/api/run` and displays the execution trace.
 
 ## Next steps
-- Commit and publish the verified visual workbench upgrade.
+- Complete. No required implementation or publication steps remain.
+- Visual workbench published in commit `76d8456` on `origin/master`.
 
 ## Verification
 - `npm test`: 9/9 passing. Covers multi-step tool loop, tool validation error feedback, step budget, calculator/note sandboxing, 200-turn compression, memory retrieval, busy session behavior, async tool completion, and review idempotency.
