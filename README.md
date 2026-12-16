@@ -20,6 +20,7 @@
 npm test
 npm run demo
 npm run agent -- "write note plan: ship a reviewable minimal agent"
+npm run workbench
 ```
 
 预期 demo 输出：
@@ -30,6 +31,17 @@ steps=2 toolCalls=1
 ```
 
 笔记会落在被 Git 忽略的 `agent-data/notes/plan.md`，不能通过 `../` 跳出该目录。
+
+## Visual Workbench
+
+运行 `npm run workbench` 后，在 Chrome 打开 [http://localhost:4173](http://localhost:4173)。本地界面不是静态 mock：提交消息会请求 `/api/run`，服务端再调用同一个 `Agent`、`ToolRegistry` 和本地工具。界面展示：
+
+- 对话中的用户请求与最终回答；
+- 本轮实际步骤数与工具调用数；
+- 每个工具调用的名称、参数和结果状态；
+- 可直接点击的计算与写笔记示例。
+
+此工作台默认使用无密钥的确定性 Demo Provider，因此所有评审者都能复现。真实 Provider 仍须作为仓库外的私有 Adapter 注入。
 
 ## Agent Loop
 
@@ -83,8 +95,9 @@ Adapter 负责供应商协议转换与凭证读取；Agent Core 只依赖上述�
 1. `npm test`：应通过 9 个测试，覆盖工具多轮闭环、工具校验错误、循环预算、表达式/路径安全、200 轮上下文压缩、Memory 召回、busy session、异步 job、定时复盘幂等性。
 2. `npm run demo`：确认 Agent 自主请求 `calculator` 并在第二步消费工具结果得到 `42`。
 3. `npm run agent -- "write note plan: ..."`：确认 Agent 调用 `write_note`，且产物只出现在 `agent-data/notes/`。
-4. 查看 `test/agent.test.js`：不是 mock 直接返回答案，而是验证 Agent loop 对成功、错误和无限循环的行为。
-5. 查看 `git log --oneline`：提交按骨架、Runtime、Memory、Tool/Task、Agent loop、文档拆分，便于审查。
+4. `npm run workbench`：在浏览器运行计算示例，确认右侧 trace 显示 `calculator`、表达式参数及 `ok` 状态。
+5. 查看 `test/agent.test.js`：不是 mock 直接返回答案，而是验证 Agent loop 对成功、错误和无限循环的行为。
+6. 查看 `git log --oneline`：提交按骨架、Runtime、Memory、Tool/Task、Agent loop、文档拆分，便于审查。
 
 ## 架构题与思考记录
 

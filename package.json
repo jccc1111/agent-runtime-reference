@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "node src/cli.js \"calculate (19 + 2) * 2\"",
     "agent": "node src/cli.js",
+    "workbench": "node src/server.js",
     "test": "node --test"
   },
   "engines": {

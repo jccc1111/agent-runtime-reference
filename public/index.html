@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agent Workbench</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="rail">
+        <div class="brand"><span class="brand-mark">A</span><span>Agent<br>Workbench</span></div>
+        <nav aria-label="Workbench sections">
+          <a class="nav-item active" href="#chat"><span class="nav-icon">&#9670;</span> Session</a>
+          <a class="nav-item" href="#trace"><span class="nav-icon">&#8801;</span> Trace</a>
+          <a class="nav-item" href="#tools"><span class="nav-icon">&#9678;</span> Tools</a>
+        </nav>
+        <section class="rail-footer">
+          <div class="status-line"><span class="status-dot"></span> Core online</div>
+          <p>Local demo mode<br>No provider key loaded</p>
+        </section>
+      </aside>
+
+      <main class="workspace" id="chat">
+        <header class="workspace-header">
+          <div>
+            <p class="eyebrow">SESSION / 001</p>
+            <h1>Minimal Agent</h1>
+          </div>
+          <div class="runtime-badge"><span class="status-dot"></span> Ready</div>
+        </header>
+
+        <section class="conversation" id="conversation" aria-live="polite">
+          <article class="message assistant-message">
+            <div class="avatar">A</div>
+            <div class="message-body">
+              <p class="message-label">Agent Core</p>
+              <p>I can use the calculator or save a short note. Each tool call is shown in the execution trace.</p>
+            </div>
+          </article>
+        </section>
+
+        <section class="suggestions" aria-label="Example prompts">
+          <button class="example" data-prompt="calculate (19 + 2) * 2">Calculate 19 + 2, then multiply by 2</button>
+          <button class="example" data-prompt="write note plan: ship a reviewable minimal agent">Save a project note</button>
+          <button class="example" data-prompt="what can you do?">Show capabilities</button>
+        </section>
+
+        <form class="composer" id="composer">
+          <label class="sr-only" for="prompt">Message the agent</label>
+          <textarea id="prompt" rows="1" placeholder="Ask the agent to calculate or write a note..."></textarea>
+          <button id="send" type="submit" title="Send message" aria-label="Send message">&#8594;</button>
+        </form>
+        <p class="composer-note">Demo provider · 3 local tools · max 6 steps</p>
+      </main>
+
+      <aside class="inspector" id="trace">
+        <header class="inspector-header">
+          <p class="eyebrow">OBSERVABILITY</p>
+          <h2>Execution trace</h2>
+        </header>
+        <section class="metric-grid" aria-label="Run metrics">
+          <div><span id="metric-steps">0</span><small>steps</small></div>
+          <div><span id="metric-calls">0</span><small>tool calls</small></div>
+        </section>
+        <section class="trace-list" id="trace-list">
+          <div class="empty-trace">Run a request to inspect the provider and tool boundary.</div>
+        </section>
+        <section class="tool-list" id="tools">
+          <p class="eyebrow">AVAILABLE TOOLS</p>
+          <div class="tool-row"><span>calculator</span><small>safe arithmetic</small></div>
+          <div class="tool-row"><span>write_note</span><small>sandboxed storage</small></div>
+          <div class="tool-row"><span>read_note</span><small>sandboxed storage</small></div>
+        </section>
+      </aside>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>
