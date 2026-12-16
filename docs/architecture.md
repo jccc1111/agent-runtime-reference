@@ -1,47 +1,35 @@
-# Architecture Notes
+# 架构设计答案
 
-本文逐项回答系统设计题。数值是设计目标，实际收益取决于模型、网络、缓存命中率和输入分布，必须以线上 tracing 验证。
+按题目要求，每个模块只选一道题。选择标准：优先回答会直接改变 Runtime 数据模型与控制流的问题，而不是罗列名词。
 
-## 1. Context / Performance
+## 模块一：200 轮对话如何压缩且保持流畅
 
-### 首 token：从 5-10 秒到约 2 秒
+我不会让模型定期“总结全部历史”，因为摘要会累积错误，也会把当前指令稀释掉。上下文拆成五层：不可变约束、当前 task brief、最近原文窗口、结构化滚动摘要、按需召回 memory。
 
-关键是减少首轮关键路径的工作，而不是粗暴截断输入。
+淘汰旧原文时只写入事实、决定、未闭环事项和来源 turn；稳定偏好单列为 `keyFacts`，不会被高频闲聊挤掉。构建 prompt 时先按 token budget 放入系统约束、任务和最近原文，再注入有来源、置信度的 memory。高风险任务可回读原 artifact，而不是盲信摘要。
 
-1. **分层和预计算**：系统提示、静态知识和已确认任务摘要做版本化缓存；大附件在上传时异步 OCR、解析、分块和索引。首轮只读取摘要、命中片段和文件定位符。
-2. **两阶段上下文**：先交付意图确认、短计划或阶段进度；深检索和多模态分析并行，第二阶段通过事件补充，不等待全部慢路径。
-3. **上下文预算**：首包仅注入系统约束、当前任务、高分 memory 与最近原文，用 rerank 代替全量拼接。
-4. **缓存与连接**：复用连接；对稳定 prompt prefix 使用模型供应商支持的 cache；对附件 hash、检索 query 和工具结果做带失效策略的缓存。
-5. **诚实降级**：缓存未命中或附件未就绪时，展示正在执行的阶段，不能假称分析完成。
+这比“一个摘要字符串”成本更高，但可验证：本项目的 200 轮测试断言最早的 PostgreSQL 偏好仍在，最新回合仍保留。线上还要追踪摘要-原文一致性、二次追问率和任务成功率；只看压缩率没有意义。
 
-同时观察 TTFT p50/p95、首轮 token、缓存命中率、附件排队时间、用户取消率和任务成功率。只优化 TTFT 而降低答案质量是失败。
+## 模块二：半个月后回答历史问题，Memory 如何召回
 
-### 200 轮后的压缩
+我把 memory 当成带证据的候选，而不是系统指令。用户新问题先做实体/关键词/语义混合召回，再按相关性、重要性、置信度和新鲜度重排。最后只注入少量项目，并标明其 `kind`、`confidence` 和 `sourceTurn`。
 
-采用五层而非一段全文总结：固定约束、任务状态、近期原文、滚动结构化摘要、可检索长期记忆。旧原文淘汰时只抽取事实、决定和未闭环事项；每项保留来源 turn。最近原文始终保留，关键 artifact 可回读。`src/context.js` 体现预算、窗口和摘要，生产版须替换为模型 tokenizer 和事实一致性检查。
+放置顺序是：系统约束 -> 当前任务 -> memory -> 历史摘要 -> 最近原文。这样历史信息辅助当前问题，但无法覆盖刚刚下达的要求。写入也有门槛：确认过的偏好、事实、决策和任务产物可写；猜测、临时愿望和工具输出失败不写。冲突或过期时降低权重，必要时向用户确认，而不是自信地复读旧答案。
 
-## 2. Memory
+## 模块三：每天 9 点根据昨天聊天复盘
 
-### 半个月后用户问以前问题
+用 scheduler 触发一个具有 `userId:date` 幂等键的后台 job。job 查询昨天授权范围内的事件元数据、checkpoint 和摘要，而非重放所有聊天原文；生成完成项、未完成项、阻塞、风险和下一步，保存为 review artifact 后进入通知中心。
 
-流程：识别历史相关意图 -> 混合检索（语义、关键词、时间、实体）-> 权限过滤 -> 按相关性/重要性/置信度/新鲜度重排 -> 去重和 token 裁剪 -> 带来源与置信度注入。回答时区分“历史记录显示”与“当前事实”，必要时询问是否沿用旧结论。
+关键不在 cron 本身，在失败语义：同一日期重复触发只返回已有结果；worker 失败可重试；用户离线则保存通知；时区取用户配置；静默时段延迟投递。隐私策略决定哪些会话允许进入复盘，用户应能关闭、删除和查看数据来源。代码中的 `DailyReviewScheduler` 演示了幂等核心，但生产版需要持久队列与数据库。
 
-不能把“我可能下月迁移”视为永久偏好。临时信息有 TTL；与新信息冲突时降权；用户可查看、纠正和删除记忆。
+## 模块四：异步工具如何执行和通知
 
-### 经典框架与趋势
+异步工具启动后立即返回 job id、状态和可取消句柄，结果写入 durable artifact。完成事件同时进入 session inbox 和 notification store：用户在线可看到通知，离线不会丢；下一个相关 turn 可以注入结果摘要，但不把长结果直接塞进上下文。
 
-经典划分：working memory（当前上下文）、episodic memory（经历）、semantic memory（稳定知识）、procedural memory（工作流/技能）。工程还需区分 task state 和 external artifact，它们是可恢复状态与证据，不是模糊的“回忆”。
+若工具在模型流式输出中完成，不能回调改写正在生成的回答。Runtime 只在工具调用、token 边界或 turn 结束的安全点处理它。这样避免前半句基于旧信息、后半句突然使用新信息。紧急事件如权限撤销例外，应走显式 interrupt/cancellation 通道。`SessionRuntime` 测试验证 busy 时用户消息和完成事件均被保存。
 
-趋势正从“向量库 + 全量 RAG”走向有 provenance 的分层 memory：写入门控、混合检索、实体关联、时间衰减、用户控制、评测集和 lifecycle。领先系统的共同点不是无限保存，而是权限、编辑/删除、可追溯和预算控制。背景可参阅 [MemGPT](https://arxiv.org/abs/2310.08560) 与 [Generative Agents](https://arxiv.org/abs/2304.03442)。
+## 模块五：OpenHands 类状态机的优缺点与改进
 
-## 3. Task
+显式状态机的优势是 Agent 的 action、observation、失败和终止可回放、测试和人工介入；缺点是若把工具策略、重试、通知等全部塞进 transition，状态爆炸且插件与核心耦合。
 
-长程任务采用不可变 goal + success criteria、可变 plan、checkpoint、artifact 索引、周期 critic 与外部 verifier 的组合。前两项保证抗漂移，checkpoint 支持中断恢复，verifier 给出最可靠但有限的真值。每个行动前读取 task brief；里程碑后写 checkpoint；高风险动作或若干步后运行 goal-criterion checker；最终以 artifact/test 验收。`TaskStore.resumeBrief()` 不依赖上下文窗口。
-
-每天 9 点复盘由持久化 scheduler 发送带 `userId:date` 的 idempotency key。worker 查询昨天的事件元数据、checkpoint 和经用户许可的摘要，生成完成项、阻塞项、待办、风险和统计，存成 artifact 后经通知中心投递。处理时区、补跑、重复投递、失败重试和静默时段；默认不回放完整私密聊天。`DailyReviewScheduler` 展示幂等语义。
-
-## 4. Tool / Session Runtime
-
-同步工具可在当前 turn 等待，但有 timeout/circuit breaker；超过阈值转异步 job。异步 job 立即给用户 job id 与状态，结果保存为 durable artifact。完成后通过通知中心推送、下一相关 turn 注入摘要、任务面板查看三种渠道送达。结果不能只存在内存或 websocket。
-
-busy session 下，用户输入与工具完成都成为事件：用户消息按到达顺序进 inbox，完成事件先成为 durable notification。运行中的模型回合不被任意工具结果改写，只在 token/工具调用/回合结束等安全边界处理。因此输入不丢、结果不丢，也避免生成中途前后矛盾。生产系统需要 cancellation token、session version、幂等 event id 和 durable queue。
+更好的边界是三层：append-only event log 持久化事实；纯 reducer 只校验状态迁移；effect handler 执行模型、工具、通知和重试，再把结果写回事件流。事件需要 id、causation id、session version 和幂等键。这使重放和故障恢复确定性更强，也能替换不同 provider。代价是早期 schema 与持久化设计更多，但比之后从隐式回调迁移的成本低。当前 `src/runtime.js` 是此模型的内存版最小 reducer。

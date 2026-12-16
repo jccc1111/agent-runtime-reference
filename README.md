@@ -1,80 +1,97 @@
-# Agent Runtime Reference
+# Minimal Agent Core
 
-一个可运行、零依赖、**不含任何 LLM API/密钥/模型端点**的 Agent Runtime 参考实现。它用确定性模块演示 Agent 在真实模型接入之前就应解决的系统问题：上下文预算、记忆召回、长程任务恢复、异步工具和 session 并发仲裁。
+一个从零实现、可在本地运行的最小 Agent Runtime。主流程没有使用 LangGraph、OpenHands、OpenClaw 或其他 Agent 框架；核心 loop、工具协议、参数校验、步骤预算与本地工具均在 `src/` 内实现。
 
-> 这不是聊天产品，也不是模型能力的模拟器。它是模型无关的编排层；生产环境仅需在边界处替换 Provider Adapter，且 Adapter 与凭证应部署在服务端密钥系统中，不应提交进仓库。
+仓库**不包含 LLM API、SDK、endpoint、token 或 `.env` 示例**。真实模型由运行者在仓库外提供一个很小的 Provider Adapter，避免凭证进入 Git 历史。
 
-## 快速运行
+## 它实际能做什么
 
-前置条件：Node.js 20+。
+- 接收用户请求，驱动 `provider -> tool call -> tool result -> provider` 多步循环。
+- 执行内置安全计算器和受限于 `agent-data/notes/` 的读写笔记工具。
+- 对工具名、必填参数和类型校验；工具错误返回给模型而不是令整个 Agent 崩溃。
+- 强制最大工具步数，阻止模型/tool 无限循环。
+- 提供确定性 Demo Provider，因此没有模型密钥也能完整验收 Agent loop。
+
+## 运行
+
+要求 Node.js 20+，无第三方依赖。
 
 ```bash
 npm test
 npm run demo
+npm run agent -- "write note plan: ship a reviewable minimal agent"
 ```
 
-无需 `npm install`，也无需 `.env`。`demo` 输出组装后的上下文、异步完成事件和可恢复任务简报。
+预期 demo 输出：
 
-## 设计概览
+```text
+Result: 42
+steps=2 toolCalls=1
+```
+
+笔记会落在被 Git 忽略的 `agent-data/notes/plan.md`，不能通过 `../` 跳出该目录。
+
+## Agent Loop
 
 ```mermaid
-flowchart LR
-  U[User message] --> Q[Session event queue]
-  T[Async tool completion] --> Q
-  Q --> R[Session Runtime]
-  R --> C[Context manager]
-  M[Memory store] --> C
-  K[Task checkpoints] --> C
-  C --> P[Provider adapter boundary]
-  R --> N[Notification inbox]
-  R --> J[Tool registry]
-  J --> T
+sequenceDiagram
+  participant U as User
+  participant A as Agent
+  participant P as Provider Adapter
+  participant T as Tool Registry
+  U->>A: request
+  loop maximum N steps
+    A->>P: messages + tool schemas
+    alt final message
+      P-->>A: answer
+      A-->>U: answer
+    else tool calls
+      P-->>A: name + validated input
+      A->>T: execute tool
+      T-->>A: result or structured error
+      A->>P: tool result
+    end
+  end
 ```
 
-| 模块 | 职责 | 关键约束 |
-| --- | --- | --- |
-| `src/context.js` | 分层上下文、滚动摘要、token 预算 | 近期原文优先于旧历史；不能只保留摘要 |
-| `src/memory.js` | 记忆写入、候选召回、重排 | 召回是候选，不等于事实；保留置信度和来源轮次 |
-| `src/tasks.js` | 目标、成功标准、checkpoint、每日复盘 | 目标不可变，计划可变；恢复不能依赖模型记忆 |
-| `src/tools.js` | 同步/异步工具与 durable job | 异步结果必须可查询、可重试、可通知 |
-| `src/runtime.js` | session 状态机和事件队列 | busy 时不丢用户输入，不把工具结果插入生成中间 |
+`src/agent.js` 是 loop；`src/tools.js` 管理 schema 与调用；`src/local-tools.js` 只暴露受控能力；`src/mock-provider.js` 是确定性替身，不是伪造的模型调用。
 
-详细设计与题目逐项回答见 [docs/architecture.md](docs/architecture.md)。协议与状态机比较见 [docs/protocol-comparison.md](docs/protocol-comparison.md)。可复用 Prompt 和人工复核记录见 [docs/ai-prompts.md](docs/ai-prompts.md)。
+## 接入真实模型但不泄漏 API
 
-## Memory：何时召回，放在哪里
+真实 Adapter 放在仓库外，导出一个 `complete` 函数：
 
-### 召回时机
+```js
+module.exports = {
+  async complete({ messages, tools }) {
+    // 在你自己的私有服务/本地文件中调用模型。
+    // 返回 { type: 'message', content }，或
+    // { type: 'tool_calls', calls: [{ id, name, input }] }。
+  },
+};
+```
 
-1. 每个新用户意图进入规划前，以当前问题和实体生成检索 query。
-2. 每个任务恢复、工具失败重试或用户问“之前/上次/还记得吗”时，额外提高历史任务和决定类记忆的权重。
-3. 写入只发生在经过抽取后的稳定信息：用户偏好、确认事实、决策、任务结果。闲聊、猜测和未确认信息不直接写入长期记忆。
+运行时传入外部文件路径：
 
-### 放置方式
+```bash
+npm run agent -- --provider /absolute/path/to/private-adapter.js "your request"
+```
 
-Prompt 从高到低分为：系统约束、当前任务简报、**已重排且有置信度的 memory**、历史摘要、最近原文对话。Memory 放在任务简报之后，原因是它应补充当前任务而不能重定义任务；最近原文保留在末尾，保证即时指令拥有最高的局部注意力。
+Adapter 负责供应商协议转换与凭证读取；Agent Core 只依赖上述稳定契约。不要把 Adapter、API key 或 endpoint 提交到本仓库。
 
-每条 memory 必须携带 `kind`、`confidence`、`sourceTurn`。低置信度项目只能作为“待核实线索”，不能作为指令。生产实现还应加入权限域、TTL、删除权、PII 脱敏和跨用户硬隔离。
+## 验收
 
-## 验收路径
+1. `npm test`：应通过 9 个测试，覆盖工具多轮闭环、工具校验错误、循环预算、表达式/路径安全、200 轮上下文压缩、Memory 召回、busy session、异步 job、定时复盘幂等性。
+2. `npm run demo`：确认 Agent 自主请求 `calculator` 并在第二步消费工具结果得到 `42`。
+3. `npm run agent -- "write note plan: ..."`：确认 Agent 调用 `write_note`，且产物只出现在 `agent-data/notes/`。
+4. 查看 `test/agent.test.js`：不是 mock 直接返回答案，而是验证 Agent loop 对成功、错误和无限循环的行为。
+5. 查看 `git log --oneline`：提交按骨架、Runtime、Memory、Tool/Task、Agent loop、文档拆分，便于审查。
 
-1. 运行 `npm test`，应通过 5 个测试：200 轮后的早期稳定偏好保留、相关记忆召回、busy session 事件仲裁、异步 job、定时复盘幂等性。
-2. 运行 `npm run demo`，确认输出包含 `history-summary`、`memory`、`nextEvent` 和 `task`。
-3. 阅读 `src/runtime.js`：busy 状态下 `next()` 返回 `defer`，用户消息保存在 inbox；工具完成同时写入通知与队列，避免丢失或打断流式响应。
-4. 阅读 [docs/decision-records.md](docs/decision-records.md)：每个核心选择都记录了替代方案、拒绝原因、可观测指标和失效条件。
-5. 检查 Git history：提交按骨架、核心 Runtime、Context/Memory、Task/Tool、文档与测试分层，便于逐提交审查。
+## 架构题与思考记录
 
-## 安全边界
+- [架构设计答案：每模块选一道](docs/architecture.md)
+- [决策记录与反例](docs/decision-records.md)
+- [Prompt 模板与人工复核点](docs/ai-prompts.md)
 
-- 仓库没有模型 API、access token、URL、SDK 或 `.env` 示例。
-- `.gitignore` 忽略 `.env*`；CI/部署系统应从 Secret Manager 注入短期凭证。
-- 真正的 Provider Adapter 应是服务端私有模块，执行前实施用户授权、工具 allowlist、参数校验、审计日志和速率限制。
+## 非目标
 
-## 目录
-
-- `src/`：Runtime implementation
-- `test/`：Executable behavior tests
-- `docs/architecture.md`：Architecture answers and operational choices
-- `docs/protocol-comparison.md`：Claude/OpenAI-compatible/OpenHands comparison
-- `docs/decision-records.md`：Trade-offs, prompts, and problem-solving record
-- `docs/ai-prompts.md`：Prompt templates and human review record
-- `PROGRESS.md`：Cross-task implementation handoff
+本作业不是一个生产级模型网关或聊天 UI。持久化 event store、鉴权、队列、真实 Provider、分布式 scheduler 应部署在服务端边界；本仓库的目标是把最小 Agent 的核心控制流和安全约束做成可读、可运行、可测的代码。
