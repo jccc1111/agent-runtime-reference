@@ -1,0 +1,13 @@
+{
+  "name": "agent-runtime-reference",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API-free reference implementation for context, memory, task, tool, and session runtime design.",
+  "scripts": {
+    "demo": "node src/demo.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
