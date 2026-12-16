@@ -9,8 +9,10 @@ Create a runnable, API-free reference implementation of an agent runtime that de
 - No LLM provider, credentials, endpoint, or API key is stored in source. The demo is deterministic and exists only to exercise orchestration.
 
 ## Next steps
-- Run tests and inspect the demo output.
-- Fix validation issues, then initialize Git and create scoped conventional commits.
+- Add the dedicated Prompt template/review record, verify it, and create its documentation commit.
+- Attempt GitHub publication if a logged-in GitHub CLI session is available; otherwise report the ready-to-push local repository.
 
 ## Verification
-- Pending test run.
+- `npm test`: 5/5 passing, including a 200-turn early-preference retention case.
+- `npm run demo`: completed and emitted composed context, task brief, and async completion notification.
+- Source scan: no API keys, provider endpoints, or model SDK usage in executable source.

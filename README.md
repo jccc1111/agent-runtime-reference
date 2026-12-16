@@ -39,7 +39,7 @@ flowchart LR
 | `src/tools.js` | 同步/异步工具与 durable job | 异步结果必须可查询、可重试、可通知 |
 | `src/runtime.js` | session 状态机和事件队列 | busy 时不丢用户输入，不把工具结果插入生成中间 |
 
-详细设计与题目逐项回答见 [docs/architecture.md](docs/architecture.md)。协议与状态机比较见 [docs/protocol-comparison.md](docs/protocol-comparison.md)。
+详细设计与题目逐项回答见 [docs/architecture.md](docs/architecture.md)。协议与状态机比较见 [docs/protocol-comparison.md](docs/protocol-comparison.md)。可复用 Prompt 和人工复核记录见 [docs/ai-prompts.md](docs/ai-prompts.md)。
 
 ## Memory：何时召回，放在哪里
 
@@ -76,4 +76,5 @@ Prompt 从高到低分为：系统约束、当前任务简报、**已重排且�
 - `docs/architecture.md`：Architecture answers and operational choices
 - `docs/protocol-comparison.md`：Claude/OpenAI-compatible/OpenHands comparison
 - `docs/decision-records.md`：Trade-offs, prompts, and problem-solving record
+- `docs/ai-prompts.md`：Prompt templates and human review record
 - `PROGRESS.md`：Cross-task implementation handoff
